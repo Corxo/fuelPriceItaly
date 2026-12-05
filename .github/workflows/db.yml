@@ -1,0 +1,28 @@
+name: Apply DB schema
+
+# Applies dba/*.sql to Supabase. Scripts are idempotent (IF NOT EXISTS / CREATE OR REPLACE).
+# Requires secret SUPABASE_DB_URL: Postgres connection string
+# (Supabase > Project Settings > Database > Connection string, Session pooler, port 5432).
+on:
+  push:
+    branches: [master, ts]
+    paths: ['dba/**', '.github/workflows/db.yml']
+  workflow_dispatch:
+
+concurrency: db-apply
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install psql
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply schema.sql
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f dba/schema.sql
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Apply frontend.sql
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f dba/frontend.sql
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

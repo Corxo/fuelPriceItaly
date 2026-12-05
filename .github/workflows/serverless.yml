@@ -1,0 +1,25 @@
+name: Deploy serverless (cron workers)
+
+# Requires secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Worker secrets SUPABASE_URL / SUPABASE_SECRET_KEY are set once with `wrangler secret put`.
+on:
+  push:
+    branches: [master, ts]
+    paths: ['serverless/**', '.github/workflows/serverless.yml']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck -w fullyit-serverless
+      - run: npm run deploy -w fullyit-serverless
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
