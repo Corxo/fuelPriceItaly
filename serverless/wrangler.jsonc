@@ -1,0 +1,13 @@
+{
+  "name": "production-fullyit-serverless",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  // Cron in UTC. Stations: weekly (Mon 05:00). Prices: daily 07:10 (MISE publishes the 8:00 file).
+  "triggers": {
+    "crons": ["50 8 * * 1", "20 9 * * *"]
+  },
+  "limits": {
+    "cpu_ms": 300000
+  },
+  "observability": { "enabled": true }
+}

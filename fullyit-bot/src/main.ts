@@ -4,36 +4,25 @@
  * check the cache, if it's older then 2 hours regenerate it, otherwise use it.
  */
 
-import {
-    Telegraf
-} from 'telegraf';
-import {
-    message
-} from 'telegraf/filters';
-import dotenv from 'dotenv';
-import { fileURLToPath } from 'url';
-import path from 'path';
+import {Telegraf} from 'telegraf';
+import {message} from 'telegraf/filters';
+import {TELEGRAM_KEY, TELEGRAM_KEY_DEV, GEOAPIFY_TOKEN} from './config.ts'
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat.js'
-
 import Prices from './Prices.ts';
-
-dotenv.config({ path: path.join(path.dirname(fileURLToPath(import.meta.url)), '../.env') });
-
-const TELEGRAM_KEY = process.env.TELEGRAM_KEY as string;
-const TELEGRAM_KEY_DEV = process.env.TELEGRAM_KEY_DEV as string;
-const GEOAPIFY_TOKEN = process.env.GEOAPIFY_TOKEN as string;
 
 let bot: Telegraf;
 dayjs.extend(customParseFormat)
 
-if (process.argv[2] && process.argv[2] == 'TEST') {
-    bot = new Telegraf(TELEGRAM_KEY_DEV);
-    console.log("DEV");
-} else {
-    bot = new Telegraf(TELEGRAM_KEY);
-    console.log("PROD")
+let enviroment = "DEV"
+
+if (process.argv[2] && process.argv[2] == 'TEST')
+    bot = new Telegraf(TELEGRAM_KEY_DEV as string);
+else {
+  bot = new Telegraf(TELEGRAM_KEY as string);
+  enviroment = "PROD"
 }
+console.log(`Started bot in ${enviroment} enviroment`);
 
 
 bot.command('start', ctx => {
@@ -100,4 +89,7 @@ bot.on(message('location'), async ctx => {
     }
 })
 
-bot.launch();
+bot.launch().catch(err => {
+    console.error("bot.launch() failed:", err);
+    process.exit(1);
+});

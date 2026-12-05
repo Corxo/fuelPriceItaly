@@ -1,0 +1,8 @@
+{
+  "watch": ["src"],
+  "ext": "ts,json",
+  "delay": "500",
+  "events": {
+    "crash": "sleep 1 && touch src/.nodemon-trigger.json"
+  }
+}

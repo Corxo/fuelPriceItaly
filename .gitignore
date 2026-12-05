@@ -1,10 +1,9 @@
 dist
 package-lock.json
+bun.lock
 node_modules
 
 *.db
-
-notifier.js
 
 .vscode
 

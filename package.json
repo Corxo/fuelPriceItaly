@@ -1,0 +1,21 @@
+{
+  "name": "fullyit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Telegram bot with prices of the closest fuel stations in Italy",
+  "workspaces": [
+    "fullyit-be",
+    "serverless",
+    "fullyit-bot"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "build:be": "npm run build -w fullyit-be",
+    "build:bot": "npm run build -w fullyit-bot",
+    "dev:bot": "npm run dev -w fullyit-bot",
+    "dev:serverless": "npm run dev -w fullyit-serverless",
+    "dev:prices": "npm run dev:prices -w fullyit-be",
+    "dev:stations": "npm run dev:stations -w fullyit-be",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

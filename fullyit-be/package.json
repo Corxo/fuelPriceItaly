@@ -1,0 +1,28 @@
+{
+  "name": "updatedb",
+  "version": "1.0.0",
+  "description": "",
+  "main": "dist/update.js",
+  "scripts": {
+    "build": "tsc",
+    "postbuild": "cp .env dist/.env 2>/dev/null || true",
+    "dev:prices": "bun src/updatePrices.ts",
+    "dev:stations": "bun src/updateStations.ts",
+    "start:prices": "bun dist/updatePrices.js",
+    "start:stations": "bun dist/updateStations.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@supabase/supabase-js": "^2.112.3",
+    "axios": "^1.2.5",
+    "dayjs": "^1.11.22",
+    "dotenv": "^16.6.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "typescript": "^7.0.2"
+  },
+  "type": "module"
+}

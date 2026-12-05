@@ -1,0 +1,10 @@
+dist
+package-lock.json
+bun.lock
+node_modules
+
+*.db
+
+.vscode
+
+.env

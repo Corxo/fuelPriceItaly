@@ -1,29 +1,19 @@
 {
-  "name": "updatedb",
+  "name": "fullyit-serverless",
   "version": "1.0.0",
-  "description": "",
-  "main": "dist/update.js",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "build": "tsc",
-    "postbuild": "cp .env dist/.env 2>/dev/null || true",
-    "dev:prices": "tsx src/updatePrices.ts",
-    "dev:stations": "tsx src/updateStations.ts",
-    "start:prices": "node dist/updatePrices.js",
-    "start:stations": "node dist/updateStations.js"
+    "dev": "wrangler dev --test-scheduled",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "axios": "^1.2.5",
-    "dayjs": "^1.11.7",
-    "dotenv": "^16.6.1",
-    "sqlite3": "^5.1.4"
+    "@supabase/supabase-js": "^2.112.3"
   },
   "devDependencies": {
-    "@types/node": "^26.2.0",
-    "tsx": "^4.23.11",
-    "typescript": "^7.0.2"
-  },
-  "type": "module"
+    "@cloudflare/workers-types": "^5.20261023.1",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.0.0"
+  }
 }
