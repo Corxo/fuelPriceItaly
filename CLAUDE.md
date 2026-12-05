@@ -12,7 +12,7 @@ npm workspaces monorepo (root `package.json`, single `npm install` at root, deps
 
 - `fullyit-bot/` — Telegraf Telegram bot. Entry `src/main.ts`, DB logic in `src/Prices.ts`, `src/commands/`, `src/utils/db.ts`.
 - `fullyit-be/` — manual/local data ingestion (MISE CSV → Supabase); scheduled ingestion runs in Supabase via `dba/cron.sql`. `src/update.ts` base class, `updateStations.ts`, `updatePrices.ts`. Run on schedule, not long-lived.
-- `dba/cron.sql` — scheduled ingestion inside Supabase (pg_cron + pg_net, schema `ingest`): stations weekly Mon 08:50 UTC, prices daily 09:20 UTC; replaces the former Cloudflare Worker. Apply after `schema.sql`; status in `ingest.requests`.
+- `dba/cron.sql` — scheduled ingestion inside Supabase (pg_cron + pg_net, schema `ingest`): stations weekly Mon 08:50 UTC, prices daily 09:20 UTC; replaces the former Cloudflare Worker. Apply after `schema.sql`; every attempt is logged in `ingest.requests`; failed attempts retry every 5 min, max 5, then land in `ingest.dead_letters` (replay with `SELECT ingest.replay(id)`).
 - `dba/schema.sql` — DB schema reference, applied manually on Supabase.
 
 Each workspace has own `tsconfig.json`, `package.json`, `.env`. Relative imports use `.ts` extension (`rewriteRelativeImportExtensions`).

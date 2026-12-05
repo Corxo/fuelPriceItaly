@@ -1,8 +1,12 @@
 -- SCHEDULED INGESTION OF MISE OPEN DATA, ENTIRELY INSIDE SUPABASE (pg_cron + pg_net). Idempotent.
--- Flow: pg_cron -> ingest.request(kind) -> pg_net downloads the CSV asynchronously ->
---       pg_cron (every 5 min) -> ingest.process() parses the stored response and upserts.
+-- Flow: pg_cron -> ingest.request(kind) enqueues an attempt (ingest.requests, run_at = now()).
+--       pg_cron (every minute) -> ingest.process():
+--         1. fires due attempts: pg_net downloads the CSV asynchronously
+--         2. collects responses: parses and upserts, or on failure schedules the next attempt
+--            at now() + 5 minutes. After 5 failed attempts the job goes to ingest.dead_letters (DLQ).
+-- Replay a dead job with: SELECT ingest.replay(<dead_letters.id>);
 -- Everything lives in schema `ingest`, which is NOT exposed through the Supabase API.
--- Apply after schema.sql. Replaces the former Cloudflare Worker..
+-- Apply after schema.sql. Replaces the former Cloudflare Worker.
 
 CREATE EXTENSION IF NOT EXISTS pg_cron;
 CREATE EXTENSION IF NOT EXISTS pg_net;
@@ -12,28 +16,62 @@ CREATE SCHEMA IF NOT EXISTS ingest;
 CREATE TABLE IF NOT EXISTS ingest.requests (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     kind text NOT NULL CHECK (kind IN ('stations', 'prices')),
-    request_id bigint NOT NULL,          -- net.http_get request id
+    request_id bigint,                   -- net.http_get request id, NULL until the attempt is fired
     attempt int NOT NULL DEFAULT 1,
     created_at timestamptz NOT NULL DEFAULT now(),
+    run_at timestamptz NOT NULL DEFAULT now(),  -- not fired before this time
+    fired_at timestamptz,
     processed_at timestamptz,
-    status text,                         -- ok | failed | NULL while pending
+    status text,                         -- ok | failed | NULL while open (scheduled or in flight)
     detail text                          -- rows loaded or error message
 );
+-- upgrade path from the first version of this table
+ALTER TABLE ingest.requests ALTER COLUMN request_id DROP NOT NULL;
+ALTER TABLE ingest.requests ADD COLUMN IF NOT EXISTS run_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE ingest.requests ADD COLUMN IF NOT EXISTS fired_at timestamptz;
+CREATE INDEX IF NOT EXISTS idx_ingest_requests_open ON ingest.requests (kind) WHERE status IS NULL;
 
--- Start the download of one CSV (kind = 'stations' | 'prices')
-CREATE OR REPLACE FUNCTION ingest.request(p_kind text, p_attempt int DEFAULT 1) RETURNS void
-LANGUAGE plpgsql AS $$
-DECLARE
-    v_url text := CASE p_kind
+-- Dead letter queue: jobs that failed all attempts
+CREATE TABLE IF NOT EXISTS ingest.dead_letters (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    kind text NOT NULL,
+    attempts int NOT NULL,
+    last_error text,
+    failed_at timestamptz NOT NULL DEFAULT now(),
+    replayed_at timestamptz
+);
+
+CREATE OR REPLACE FUNCTION ingest.url(p_kind text) RETURNS text LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE p_kind
         WHEN 'stations' THEN 'https://www.mise.gov.it/images/exportCSV/anagrafica_impianti_attivi.csv'
         WHEN 'prices'   THEN 'https://www.mise.gov.it/images/exportCSV/prezzo_alle_8.csv'
     END;
+$$;
+
+-- Enqueue a job (kind = 'stations' | 'prices'); no-op if one is already open for that kind
+DROP FUNCTION IF EXISTS ingest.request(text, int);
+CREATE OR REPLACE FUNCTION ingest.request(p_kind text) RETURNS void
+LANGUAGE plpgsql AS $$
 BEGIN
-    IF v_url IS NULL THEN
+    IF ingest.url(p_kind) IS NULL THEN
         RAISE EXCEPTION 'unknown kind %', p_kind;
     END IF;
-    INSERT INTO ingest.requests (kind, request_id, attempt)
-    VALUES (p_kind, net.http_get(v_url, timeout_milliseconds := 120000), p_attempt);
+    IF NOT EXISTS (SELECT 1 FROM ingest.requests WHERE kind = p_kind AND status IS NULL) THEN
+        INSERT INTO ingest.requests (kind) VALUES (p_kind);
+    END IF;
+END $$;
+
+-- Re-enqueue a dead-lettered job from attempt 1
+CREATE OR REPLACE FUNCTION ingest.replay(p_dead_id bigint) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE v_kind text;
+BEGIN
+    UPDATE ingest.dead_letters SET replayed_at = now()
+    WHERE id = p_dead_id AND replayed_at IS NULL RETURNING kind INTO v_kind;
+    IF v_kind IS NULL THEN
+        RAISE EXCEPTION 'dead letter % not found or already replayed', p_dead_id;
+    END IF;
+    PERFORM ingest.request(v_kind);
 END $$;
 
 -- Pipe-delimited file: 2 header lines, NULL -> NULL, quotes stripped.
@@ -80,7 +118,22 @@ BEGIN
     RETURN v_n;
 END $$;
 
--- Handle finished downloads: load them, or retry (max 3 attempts) on failure.
+-- Mark an attempt as failed: schedule the next one in 5 minutes, or dead-letter after 5 attempts.
+CREATE OR REPLACE FUNCTION ingest.fail(r ingest.requests, p_error text) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+    c_max_attempts CONSTANT int := 5;
+    c_delay CONSTANT interval := interval '5 minutes';
+BEGIN
+    UPDATE ingest.requests SET status = 'failed', processed_at = now(), detail = p_error WHERE id = r.id;
+    IF r.attempt < c_max_attempts THEN
+        INSERT INTO ingest.requests (kind, attempt, run_at) VALUES (r.kind, r.attempt + 1, now() + c_delay);
+    ELSE
+        INSERT INTO ingest.dead_letters (kind, attempts, last_error) VALUES (r.kind, r.attempt, p_error);
+    END IF;
+END $$;
+
+-- Fire due attempts, then collect finished downloads. Runs every minute.
 CREATE OR REPLACE FUNCTION ingest.process() RETURNS void
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -88,31 +141,37 @@ DECLARE
     v_resp net._http_response;
     v_n bigint;
 BEGIN
-    FOR r IN SELECT * FROM ingest.requests WHERE status IS NULL ORDER BY id LOOP
+    -- 1. fire attempts that are due
+    FOR r IN SELECT * FROM ingest.requests
+             WHERE status IS NULL AND request_id IS NULL AND run_at <= now() ORDER BY id LOOP
+        UPDATE ingest.requests
+        SET request_id = net.http_get(ingest.url(r.kind), timeout_milliseconds := 120000), fired_at = now()
+        WHERE id = r.id;
+    END LOOP;
+
+    -- 2. collect responses of fired attempts
+    FOR r IN SELECT * FROM ingest.requests
+             WHERE status IS NULL AND request_id IS NOT NULL ORDER BY id LOOP
         SELECT * INTO v_resp FROM net._http_response WHERE id = r.request_id;
 
         IF NOT FOUND THEN
-            IF r.created_at > now() - interval '30 minutes' THEN
+            IF r.fired_at > now() - interval '10 minutes' THEN
                 CONTINUE;  -- still downloading
             END IF;
-            v_resp.error_msg := 'no response after 30 minutes';
+            PERFORM ingest.fail(r, 'no response after 10 minutes');
+            CONTINUE;
         END IF;
 
         BEGIN
-            IF v_resp.status_code = 200 THEN
-                v_n := CASE r.kind WHEN 'prices' THEN ingest.load_prices(v_resp.content)
-                                   ELSE ingest.load_stations(v_resp.content) END;
-                UPDATE ingest.requests SET status = 'ok', processed_at = now(),
-                       detail = v_n || ' rows inserted/updated' WHERE id = r.id;
-            ELSE
+            IF v_resp.status_code IS DISTINCT FROM 200 THEN
                 RAISE EXCEPTION 'download failed: status=% error=%', v_resp.status_code, v_resp.error_msg;
             END IF;
+            v_n := CASE r.kind WHEN 'prices' THEN ingest.load_prices(v_resp.content)
+                               ELSE ingest.load_stations(v_resp.content) END;
+            UPDATE ingest.requests SET status = 'ok', processed_at = now(),
+                   detail = v_n || ' rows inserted/updated' WHERE id = r.id;
         EXCEPTION WHEN OTHERS THEN
-            UPDATE ingest.requests SET status = 'failed', processed_at = now(), detail = SQLERRM
-            WHERE id = r.id;
-            IF r.attempt < 3 THEN
-                PERFORM ingest.request(r.kind, r.attempt + 1);
-            END IF;
+            PERFORM ingest.fail(r, SQLERRM);
         END;
     END LOOP;
 END $$;
@@ -120,6 +179,6 @@ END $$;
 -- Schedules (UTC). pg_cron upserts jobs by name.
 SELECT cron.schedule('ingest-stations', '50 8 * * 1', $$SELECT ingest.request('stations')$$);  -- weekly, Mon
 SELECT cron.schedule('ingest-prices',   '20 9 * * *', $$SELECT ingest.request('prices')$$);    -- daily
-SELECT cron.schedule('ingest-process',  '*/5 * * * *', $$SELECT ingest.process()$$);           -- picks up downloads
+SELECT cron.schedule('ingest-process',  '* * * * *', $$SELECT ingest.process()$$);             -- fires/collects attempts
 -- Keep the run log small
 SELECT cron.schedule('ingest-cleanup',  '0 3 * * 0', $$DELETE FROM cron.job_run_details WHERE end_time < now() - interval '14 days'$$);
