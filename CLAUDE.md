@@ -11,8 +11,8 @@ OilPriceItaly: a Telegram bot that returns the 5 closest fuel stations (with pri
 npm workspaces monorepo (root `package.json`, single `npm install` at root, deps hoisted to root `node_modules`). `dba/` is NOT a workspace: SQL schema only.
 
 - `fullyit-bot/` — Telegraf Telegram bot. Entry `src/main.ts`, DB logic in `src/Prices.ts`, `src/commands/`, `src/utils/db.ts`.
-- `fullyit-be/` — data ingestion (MISE CSV → Supabase). `src/update.ts` base class, `updateStations.ts`, `updatePrices.ts`. Run on schedule, not long-lived.
-- `serverless/` — Cloudflare Worker (wrangler) + cron that updates the DBs, workspace `fullyit-serverless`.
+- `fullyit-be/` — manual/local data ingestion (MISE CSV → Supabase); scheduled ingestion runs in Supabase via `dba/cron.sql`. `src/update.ts` base class, `updateStations.ts`, `updatePrices.ts`. Run on schedule, not long-lived.
+- `dba/cron.sql` — scheduled ingestion inside Supabase (pg_cron + pg_net, schema `ingest`): stations weekly Mon 08:50 UTC, prices daily 09:20 UTC; replaces the former Cloudflare Worker. Apply after `schema.sql`; status in `ingest.requests`.
 - `dba/schema.sql` — DB schema reference, applied manually on Supabase.
 
 Each workspace has own `tsconfig.json`, `package.json`, `.env`. Relative imports use `.ts` extension (`rewriteRelativeImportExtensions`).
@@ -27,11 +27,10 @@ npm run build          # all workspaces
 npm run dev:bot        # nodemon + tsx, TEST env (TELEGRAM_KEY_DEV)
 npm run dev:prices     # fullyit-be
 npm run dev:stations   # fullyit-be
-npm run dev:serverless # wrangler dev
 npm run typecheck
 ```
 
-Single workspace: `npm run <script> -w fullyit-bot` (or `-w fullyit-be`, `-w fullyit-serverless`).
+Single workspace: `npm run <script> -w fullyit-bot` (or `-w fullyit-be`).
 No test runner configured.
 
 ## Data model (`dba/schema.sql`)
@@ -51,5 +50,5 @@ No test runner configured.
 Every commit message MUST follow [Conventional Commits](https://www.conventionalcommits.org/): `<type>(<optional scope>): <description>`.
 
 - Types: `feat`, `fix`, `refactor`, `perf`, `docs`, `style`, `test`, `build`, `ci`, `chore`, `revert`.
-- Scope = workspace when relevant: `bot`, `be`, `serverless`, `dba`. Example: `fix(bot): handle missing location`.
+- Scope = workspace when relevant: `bot`, `be`, `dba`. Example: `fix(bot): handle missing location`.
 - Description: imperative, lowercase, no trailing period. Breaking changes: `!` after type/scope (`feat(dba)!: ...`) and/or a `BREAKING CHANGE:` footer.

@@ -1,4 +1,4 @@
-# serverless
+# fullyit-be
 
 Data ingestion for OilPriceItaly. Fetches Italy's MISE open data CSVs (stations registry and fuel prices) and upserts them into the shared Supabase Postgres DB.
 

@@ -15,7 +15,6 @@ npm workspaces at repo root:
 
 - `fullyit-bot/` — Telegraf bot
 - `fullyit-be/` — data ingestion (MISE CSV → Supabase)
-- `serverless/` — Cloudflare Worker (wrangler), cron DB updates
 - `dba/` — DB schema (SQL only, not a package)
 
 ```bash
@@ -24,6 +23,5 @@ npm run build          # all workspaces
 npm run dev:bot
 npm run dev:prices
 npm run dev:stations
-npm run dev:serverless
 npm run typecheck
 ```

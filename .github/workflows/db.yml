@@ -26,3 +26,7 @@ jobs:
         run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f dba/frontend.sql
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      - name: Apply cron.sql
+        run: psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f dba/cron.sql
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
